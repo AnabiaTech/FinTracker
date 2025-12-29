@@ -1,0 +1,1715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Finance Tracker</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .gradient-bg { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        .card-hover { transition: all 0.3s ease; }
+        .card-hover:hover { transform: translateY(-5px); box-shadow: 0 20px 40px rgba(0,0,0,0.1); }
+        .sidebar-item { transition: all 0.2s ease; }
+        .sidebar-item:hover { background: rgba(255,255,255,0.1); }
+        .sidebar-item.active { background: rgba(255,255,255,0.2); border-left: 3px solid white; }
+        .modal-overlay { backdrop-filter: blur(5px); }
+        .income-card { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
+        .expense-card { background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%); }
+        .balance-card { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        .savings-card { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); }
+        .cash-hand-card { background: linear-gradient(135deg, #00b09b 0%, #96c93d 100%); }
+        .cash-bank-card { background: linear-gradient(135deg, #4776E6 0%, #8E54E9 100%); }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #888; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #555; }
+        .account-badge { animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.9); } to { opacity: 1; transform: scale(1); } }
+        
+        /* Mobile Sidebar */
+        .sidebar { transform: translateX(-100%); transition: transform 0.3s ease; }
+        .sidebar.open { transform: translateX(0); }
+        @media (min-width: 1024px) { .sidebar { transform: translateX(0); } }
+        .sidebar-overlay { opacity: 0; visibility: hidden; transition: all 0.3s ease; }
+        .sidebar-overlay.open { opacity: 1; visibility: visible; }
+        
+        /* Section Transitions */
+        .section { animation: sectionFadeIn 0.4s ease; }
+        @keyframes sectionFadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        /* Loading Animation */
+        .loader { border: 4px solid #f3f3f3; border-top: 4px solid #667eea; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Toast */
+        .toast { animation: toastSlide 0.3s ease; }
+        @keyframes toastSlide { from { transform: translateY(100px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .toast-exit { animation: toastExit 0.3s ease forwards; }
+        @keyframes toastExit { from { transform: translateY(0); opacity: 1; } to { transform: translateY(100px); opacity: 0; } }
+        
+        /* Dark Mode */
+        .dark body, .dark .bg-gray-100 { background-color: #1a1a2e !important; }
+        .dark .bg-white { background-color: #16213e !important; }
+        .dark .text-gray-800, .dark .text-gray-700 { color: #e2e8f0 !important; }
+        .dark .text-gray-500, .dark .text-gray-600 { color: #94a3b8 !important; }
+        .dark .bg-gray-50 { background-color: #1a1a2e !important; }
+        .dark .border-gray-200, .dark .border-gray-100 { border-color: #334155 !important; }
+        .dark .hover\:bg-gray-50:hover { background-color: #1e3a5f !important; }
+        .dark input, .dark select { background-color: #1a1a2e !important; color: #e2e8f0 !important; border-color: #334155 !important; }
+        .dark .shadow-sm { box-shadow: 0 1px 2px rgba(0,0,0,0.3) !important; }
+        
+        /* Number input formatting */
+        input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <!-- Loading Screen -->
+    <div id="loading-screen" class="fixed inset-0 bg-white z-[100] flex items-center justify-center">
+        <div class="text-center">
+            <div class="loader mx-auto mb-4"></div>
+            <p class="text-gray-600 font-medium">Loading FinTrack...</p>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="fixed bottom-6 right-6 z-[90] space-y-2"></div>
+
+    <div class="flex min-h-screen">
+        <!-- Sidebar Overlay (Mobile) -->
+        <div id="sidebar-overlay" class="sidebar-overlay fixed inset-0 bg-black/50 z-30 lg:hidden" onclick="toggleSidebar()"></div>
+        
+        <!-- Sidebar -->
+        <aside id="sidebar" class="sidebar w-64 gradient-bg text-white fixed h-full z-40 flex flex-col lg:translate-x-0">
+            <div class="p-6 border-b border-white/20 flex items-center justify-between">
+                <h1 class="text-2xl font-bold flex items-center gap-3">
+                    <i class="fas fa-wallet"></i>
+                    FinTrack
+                </h1>
+                <button onclick="toggleSidebar()" class="lg:hidden text-white/80 hover:text-white">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <nav class="flex-1 p-4 overflow-y-auto">
+                <ul class="space-y-2">
+                    <li><a href="#" onclick="showSection('dashboard')" class="sidebar-item active flex items-center gap-3 p-3 rounded-lg" id="nav-dashboard"><i class="fas fa-chart-pie w-5"></i>Dashboard</a></li>
+                    <li><a href="#" onclick="showSection('income')" class="sidebar-item flex items-center gap-3 p-3 rounded-lg" id="nav-income"><i class="fas fa-coins w-5"></i>Income Sources</a></li>
+                    <li><a href="#" onclick="showSection('investments')" class="sidebar-item flex items-center gap-3 p-3 rounded-lg" id="nav-investments"><i class="fas fa-chart-line w-5"></i>Investments</a></li>
+                    <li><a href="#" onclick="showSection('transactions')" class="sidebar-item flex items-center gap-3 p-3 rounded-lg" id="nav-transactions"><i class="fas fa-exchange-alt w-5"></i>Transactions</a></li>
+                    <li><a href="#" onclick="showSection('accounts')" class="sidebar-item flex items-center gap-3 p-3 rounded-lg" id="nav-accounts"><i class="fas fa-university w-5"></i>Bank Accounts</a></li>
+                    <li><a href="#" onclick="showSection('withdrawals')" class="sidebar-item flex items-center gap-3 p-3 rounded-lg" id="nav-withdrawals"><i class="fas fa-money-check-alt w-5"></i>Withdrawals</a></li>
+                    <li><a href="#" onclick="showSection('budgets')" class="sidebar-item flex items-center gap-3 p-3 rounded-lg" id="nav-budgets"><i class="fas fa-bullseye w-5"></i>Budgets</a></li>
+                    <li><a href="#" onclick="showSection('settings')" class="sidebar-item flex items-center gap-3 p-3 rounded-lg" id="nav-settings"><i class="fas fa-cog w-5"></i>Settings</a></li>
+                </ul>
+            </nav>
+            <!-- Export Options -->
+            <div class="p-4 border-t border-white/20">
+                <p class="text-sm text-white/70 mb-3">Export Data</p>
+                <div class="flex gap-2">
+                    <button onclick="openExportModal('excel')" class="flex-1 bg-green-500 hover:bg-green-600 text-white py-2 px-3 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2">
+                        <i class="fas fa-file-excel"></i> Excel
+                    </button>
+                    <button onclick="openExportModal('pdf')" class="flex-1 bg-red-500 hover:bg-red-600 text-white py-2 px-3 rounded-lg text-sm font-medium transition flex items-center justify-center gap-2">
+                        <i class="fas fa-file-pdf"></i> PDF
+                    </button>
+                </div>
+            </div>
+            <div class="p-4 border-t border-white/20">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center"><i class="fas fa-user"></i></div>
+                    <div>
+                        <p class="font-medium">User</p>
+                        <p class="text-sm opacity-75">Premium Plan</p>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="flex-1 lg:ml-64">
+            <!-- Sticky Top Bar -->
+            <header class="sticky top-0 z-20 bg-white shadow-sm px-4 py-3 flex items-center justify-between lg:px-8">
+                <div class="flex items-center gap-4">
+                    <button onclick="toggleSidebar()" class="lg:hidden text-gray-600 hover:text-gray-800">
+                        <i class="fas fa-bars text-xl"></i>
+                    </button>
+                    <h2 class="text-lg font-semibold text-gray-800" id="page-title">Dashboard</h2>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button onclick="toggleDarkMode()" class="p-2 rounded-lg hover:bg-gray-100 text-gray-600" title="Toggle Dark Mode">
+                        <i class="fas fa-moon" id="dark-mode-icon"></i>
+                    </button>
+                    <select id="currency-selector" onchange="changeCurrency()" class="px-3 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent font-medium text-sm">
+                        <option value="BDT">🇧🇩 BDT (৳)</option>
+                        <option value="USD">🇺🇸 USD ($)</option>
+                        <option value="EUR">🇪🇺 EUR (€)</option>
+                        <option value="GBP">🇬🇧 GBP (£)</option>
+                        <option value="JPY">🇯🇵 JPY (¥)</option>
+                        <option value="INR">🇮🇳 INR (₹)</option>
+                        <option value="AUD">🇦🇺 AUD (A$)</option>
+                        <option value="CAD">🇨🇦 CAD (C$)</option>
+                        <option value="CHF">🇨🇭 CHF (Fr)</option>
+                        <option value="CNY">🇨🇳 CNY (¥)</option>
+                    </select>
+                </div>
+            </header>
+
+            <div class="p-4 lg:p-8 pb-20">
+                <!-- Dashboard Section -->
+                <section id="section-dashboard" class="section">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                        <div>
+                            <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Dashboard</h2>
+                            <p class="text-gray-500">Welcome back! Here's your financial overview.</p>
+                        </div>
+                        <button onclick="openModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-medium hover:shadow-lg transition flex items-center gap-2">
+                            <i class="fas fa-plus"></i>
+                            Add Transaction
+                        </button>
+                    </div>
+
+                    <!-- Stats Cards -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6 mb-8">
+                        <div class="income-card rounded-2xl p-4 lg:p-6 text-white card-hover">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="text-white/80 text-xs lg:text-sm">Total Income</p>
+                                    <h3 class="text-lg lg:text-2xl font-bold mt-2" id="total-income">৳0.00</h3>
+                                </div>
+                                <div class="w-10 h-10 lg:w-12 lg:h-12 bg-white/20 rounded-xl flex items-center justify-center">
+                                    <i class="fas fa-arrow-down text-lg lg:text-xl"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="expense-card rounded-2xl p-4 lg:p-6 text-white card-hover">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="text-white/80 text-xs lg:text-sm">Total Expenses</p>
+                                    <h3 class="text-lg lg:text-2xl font-bold mt-2" id="total-expenses">৳0.00</h3>
+                                </div>
+                                <div class="w-10 h-10 lg:w-12 lg:h-12 bg-white/20 rounded-xl flex items-center justify-center">
+                                    <i class="fas fa-arrow-up text-lg lg:text-xl"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="balance-card rounded-2xl p-4 lg:p-6 text-white card-hover">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="text-white/80 text-xs lg:text-sm">Current Balance</p>
+                                    <h3 class="text-lg lg:text-2xl font-bold mt-2" id="current-balance">৳0.00</h3>
+                                </div>
+                                <div class="w-10 h-10 lg:w-12 lg:h-12 bg-white/20 rounded-xl flex items-center justify-center">
+                                    <i class="fas fa-wallet text-lg lg:text-xl"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="savings-card rounded-2xl p-4 lg:p-6 text-white card-hover">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="text-white/80 text-xs lg:text-sm">Savings Rate</p>
+                                    <h3 class="text-lg lg:text-2xl font-bold mt-2" id="savings-rate">0%</h3>
+                                </div>
+                                <div class="w-10 h-10 lg:w-12 lg:h-12 bg-white/20 rounded-xl flex items-center justify-center">
+                                    <i class="fas fa-piggy-bank text-lg lg:text-xl"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Cash in Hand & Bank Row -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                        <!-- Cash in Hand -->
+                        <div class="bg-white rounded-2xl p-6 shadow-sm card-hover">
+                            <div class="flex items-center justify-between mb-6">
+                                <h3 class="text-lg font-semibold text-gray-800">Cash in Hand</h3>
+                                <button onclick="openCashModal('hand')" class="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+                                    <i class="fas fa-edit mr-1"></i> Update
+                                </button>
+                            </div>
+                            <div class="cash-hand-card rounded-xl p-6 text-white">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-white/80 text-sm">Available Cash</p>
+                                        <h3 class="text-3xl lg:text-4xl font-bold mt-2" id="cash-in-hand">৳0.00</h3>
+                                    </div>
+                                    <div class="w-14 h-14 lg:w-16 lg:h-16 bg-white/20 rounded-2xl flex items-center justify-center">
+                                        <i class="fas fa-money-bill-wave text-2xl lg:text-3xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Cash in Bank -->
+                        <div class="bg-white rounded-2xl p-6 shadow-sm card-hover">
+                            <div class="flex items-center justify-between mb-6">
+                                <h3 class="text-lg font-semibold text-gray-800">Cash in Bank Accounts</h3>
+                                <button onclick="openBankAccountModal()" class="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+                                    <i class="fas fa-plus mr-1"></i> Add Account
+                                </button>
+                            </div>
+                            <div class="cash-bank-card rounded-xl p-6 text-white mb-4">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-white/80 text-sm">Total Bank Balance</p>
+                                        <h3 class="text-3xl lg:text-4xl font-bold mt-2" id="total-bank-balance">৳0.00</h3>
+                                    </div>
+                                    <div class="w-14 h-14 lg:w-16 lg:h-16 bg-white/20 rounded-2xl flex items-center justify-center">
+                                        <i class="fas fa-landmark text-2xl lg:text-3xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="bank-accounts-list" class="space-y-2 max-h-40 overflow-y-auto">
+                                <p class="text-gray-500 text-sm text-center py-2">No bank accounts added yet.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Income Sources Summary -->
+                    <div class="bg-white rounded-2xl p-6 shadow-sm mb-8">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-lg font-semibold text-gray-800">Income Sources</h3>
+                            <a href="#" onclick="showSection('income')" class="text-indigo-600 hover:text-indigo-800 font-medium text-sm">Manage Sources</a>
+                        </div>
+                        <div id="income-sources-summary" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            <p class="text-gray-500 text-center py-4 col-span-full">No income sources added yet.</p>
+                        </div>
+                        <div class="mt-4 pt-4 border-t border-gray-200">
+                            <div class="flex justify-between items-center">
+                                <span class="text-lg font-semibold text-gray-800">Total Income</span>
+                                <span class="text-2xl font-bold text-green-600" id="total-income-sources">৳0.00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bank Withdrawals Table -->
+                    <div class="bg-white rounded-2xl p-6 shadow-sm mb-8">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-lg font-semibold text-gray-800">Bank Withdrawals</h3>
+                            <button onclick="openWithdrawalModal()" class="text-indigo-600 hover:text-indigo-800 font-medium text-sm">
+                                <i class="fas fa-plus mr-1"></i> Add Withdrawal
+                            </button>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full min-w-[600px]">
+                                <thead>
+                                    <tr class="border-b border-gray-200">
+                                        <th class="text-left py-3 px-4 text-gray-600 font-semibold text-sm">Date & Time</th>
+                                        <th class="text-left py-3 px-4 text-gray-600 font-semibold text-sm">Account</th>
+                                        <th class="text-left py-3 px-4 text-gray-600 font-semibold text-sm">Amount</th>
+                                        <th class="text-left py-3 px-4 text-gray-600 font-semibold text-sm">Remaining</th>
+                                        <th class="text-left py-3 px-4 text-gray-600 font-semibold text-sm">Purpose</th>
+                                        <th class="text-center py-3 px-4 text-gray-600 font-semibold text-sm">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="withdrawals-table">
+                                    <tr><td colspan="6" class="text-center py-8 text-gray-500">No withdrawals recorded yet.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Recent Transactions -->
+                    <div class="bg-white rounded-2xl p-6 shadow-sm">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-lg font-semibold text-gray-800">Recent Transactions</h3>
+                            <a href="#" onclick="showSection('transactions')" class="text-indigo-600 hover:text-indigo-800 font-medium">View All</a>
+                        </div>
+                        <div id="recent-transactions" class="space-y-3">
+                            <p class="text-gray-500 text-center py-8">No transactions yet. Add your first transaction!</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Income Sources Section -->
+                <section id="section-income" class="section hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                        <div>
+                            <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Income Sources</h2>
+                            <p class="text-gray-500">Manage your income from different sources</p>
+                        </div>
+                        <button onclick="openIncomeSourceModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-medium hover:shadow-lg transition flex items-center gap-2">
+                            <i class="fas fa-plus"></i>
+                            Add Income Source
+                        </button>
+                    </div>
+
+                    <div class="bg-white rounded-2xl p-6 shadow-sm overflow-x-auto">
+                        <table class="w-full min-w-[600px]">
+                            <thead>
+                                <tr class="border-b border-gray-200">
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Source Name</th>
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Amount</th>
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Contribution %</th>
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Last Updated</th>
+                                    <th class="text-center py-3 px-4 text-gray-600 font-semibold">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="income-sources-table">
+                                <tr><td colspan="5" class="text-center py-8 text-gray-500">No income sources added yet.</td></tr>
+                            </tbody>
+                            <tfoot class="border-t-2 border-gray-300">
+                                <tr class="bg-gray-50">
+                                    <td class="py-4 px-4 font-bold text-gray-800">Total</td>
+                                    <td class="py-4 px-4 font-bold text-green-600" id="income-sources-total">৳0.00</td>
+                                    <td class="py-4 px-4 font-bold text-gray-800">100%</td>
+                                    <td colspan="2"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Investments Section -->
+                <section id="section-investments" class="section hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                        <div>
+                            <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Investments</h2>
+                            <p class="text-gray-500">Track all your investments and returns</p>
+                        </div>
+                        <button onclick="openInvestmentModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-medium hover:shadow-lg transition flex items-center gap-2">
+                            <i class="fas fa-plus"></i>
+                            Add Investment
+                        </button>
+                    </div>
+
+                    <!-- Investment Summary Cards -->
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6 mb-8">
+                        <div class="bg-white rounded-2xl p-4 lg:p-6 shadow-sm">
+                            <p class="text-gray-500 text-xs lg:text-sm">Total Invested</p>
+                            <p class="text-xl lg:text-2xl font-bold text-gray-800" id="total-invested">৳0.00</p>
+                        </div>
+                        <div class="bg-white rounded-2xl p-4 lg:p-6 shadow-sm">
+                            <p class="text-gray-500 text-xs lg:text-sm">Expected Returns</p>
+                            <p class="text-xl lg:text-2xl font-bold text-green-600" id="total-returns">৳0.00</p>
+                        </div>
+                        <div class="bg-white rounded-2xl p-4 lg:p-6 shadow-sm">
+                            <p class="text-gray-500 text-xs lg:text-sm">Total Interest</p>
+                            <p class="text-xl lg:text-2xl font-bold text-blue-600" id="total-interest">৳0.00</p>
+                        </div>
+                        <div class="bg-white rounded-2xl p-4 lg:p-6 shadow-sm">
+                            <p class="text-gray-500 text-xs lg:text-sm">Monthly Income</p>
+                            <p class="text-xl lg:text-2xl font-bold text-purple-600" id="total-monthly">৳0.00</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl p-6 shadow-sm overflow-x-auto">
+                        <table class="w-full min-w-[1000px]">
+                            <thead>
+                                <tr class="border-b border-gray-200">
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Project Name</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Months</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Return %</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Invested</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Return</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Interest</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Monthly</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Investment Date</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Maturity Date</th>
+                                    <th class="text-left py-3 px-3 text-gray-600 font-semibold text-sm">Order No.</th>
+                                    <th class="text-center py-3 px-3 text-gray-600 font-semibold text-sm">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="investments-table">
+                                <tr><td colspan="11" class="text-center py-8 text-gray-500">No investments added yet.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Transactions Section -->
+                <section id="section-transactions" class="section hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                        <div>
+                            <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Transactions</h2>
+                            <p class="text-gray-500">Manage all your transactions</p>
+                        </div>
+                        <button onclick="openModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-medium hover:shadow-lg transition flex items-center gap-2">
+                            <i class="fas fa-plus"></i>
+                            Add Transaction
+                        </button>
+                    </div>
+
+                    <!-- Filters -->
+                    <div class="bg-white rounded-2xl p-4 lg:p-6 shadow-sm mb-6">
+                        <div class="flex flex-wrap gap-3">
+                            <select id="filter-type" onchange="filterTransactions()" class="px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                <option value="all">All Types</option>
+                                <option value="income">Income</option>
+                                <option value="expense">Expense</option>
+                            </select>
+                            <select id="filter-category" onchange="filterTransactions()" class="px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                <option value="all">All Categories</option>
+                            </select>
+                            <input type="month" id="filter-month" onchange="filterTransactions()" class="px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl shadow-sm overflow-hidden">
+                        <div id="all-transactions" class="divide-y divide-gray-100">
+                            <p class="text-gray-500 text-center py-8">No transactions yet.</p>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Bank Accounts Section -->
+                <section id="section-accounts" class="section hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                        <div>
+                            <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Bank Accounts</h2>
+                            <p class="text-gray-500">Manage your bank accounts</p>
+                        </div>
+                        <button onclick="openBankAccountModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-medium hover:shadow-lg transition flex items-center gap-2">
+                            <i class="fas fa-plus"></i>
+                            Add Account
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" id="bank-accounts-grid">
+                        <p class="text-gray-500 text-center py-8 col-span-full">No bank accounts added yet.</p>
+                    </div>
+                </section>
+
+                <!-- Withdrawals Section -->
+                <section id="section-withdrawals" class="section hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                        <div>
+                            <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Bank Withdrawals</h2>
+                            <p class="text-gray-500">Track all your bank withdrawals</p>
+                        </div>
+                        <button onclick="openWithdrawalModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-medium hover:shadow-lg transition flex items-center gap-2">
+                            <i class="fas fa-plus"></i>
+                            Add Withdrawal
+                        </button>
+                    </div>
+
+                    <div class="bg-white rounded-2xl p-6 shadow-sm overflow-x-auto">
+                        <table class="w-full min-w-[600px]">
+                            <thead>
+                                <tr class="border-b border-gray-200">
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Date & Time</th>
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Account</th>
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Amount</th>
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Remaining</th>
+                                    <th class="text-left py-3 px-4 text-gray-600 font-semibold">Purpose</th>
+                                    <th class="text-center py-3 px-4 text-gray-600 font-semibold">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="all-withdrawals-table">
+                                <tr><td colspan="6" class="text-center py-8 text-gray-500">No withdrawals recorded yet.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Budgets Section -->
+                <section id="section-budgets" class="section hidden">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
+                        <div>
+                            <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Budgets</h2>
+                            <p class="text-gray-500">Set and track your spending limits</p>
+                        </div>
+                        <button onclick="openBudgetModal()" class="bg-gradient-to-r from-purple-600 to-indigo-600 text-white px-6 py-3 rounded-xl font-medium hover:shadow-lg transition flex items-center gap-2">
+                            <i class="fas fa-plus"></i>
+                            Set Budget
+                        </button>
+                    </div>
+
+                    <div id="budgets-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        <p class="text-gray-500 text-center py-8 col-span-full">No budgets set yet. Create your first budget!</p>
+                    </div>
+                </section>
+
+                <!-- Settings Section -->
+                <section id="section-settings" class="section hidden">
+                    <div class="mb-8">
+                        <h2 class="text-2xl lg:text-3xl font-bold text-gray-800">Settings</h2>
+                        <p class="text-gray-500">Manage your app preferences and data</p>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Backup & Restore -->
+                        <div class="bg-white rounded-2xl p-6 shadow-sm">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-4"><i class="fas fa-database mr-2 text-indigo-600"></i>Backup & Restore</h3>
+                            <p class="text-gray-500 text-sm mb-4">Export all your data as a JSON file for backup, or import a previously exported backup.</p>
+                            <div class="flex gap-3">
+                                <button onclick="exportBackup()" class="flex-1 bg-indigo-500 hover:bg-indigo-600 text-white py-3 px-4 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                                    <i class="fas fa-download"></i> Export Backup
+                                </button>
+                                <label class="flex-1 cursor-pointer">
+                                    <input type="file" accept=".json" onchange="importBackup(event)" class="hidden">
+                                    <div class="bg-green-500 hover:bg-green-600 text-white py-3 px-4 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                                        <i class="fas fa-upload"></i> Import Backup
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Clear Data -->
+                        <div class="bg-white rounded-2xl p-6 shadow-sm">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-4"><i class="fas fa-trash-alt mr-2 text-red-500"></i>Reset Data</h3>
+                            <p class="text-gray-500 text-sm mb-4">Clear all your financial data. This action cannot be undone. Make sure to backup your data first.</p>
+                            <button onclick="confirmClearData()" class="w-full bg-red-500 hover:bg-red-600 text-white py-3 px-4 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                                <i class="fas fa-exclamation-triangle"></i> Reset All Data
+                            </button>
+                        </div>
+
+                        <!-- Appearance -->
+                        <div class="bg-white rounded-2xl p-6 shadow-sm">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-4"><i class="fas fa-palette mr-2 text-purple-500"></i>Appearance</h3>
+                            <p class="text-gray-500 text-sm mb-4">Toggle between light and dark mode for comfortable viewing.</p>
+                            <button onclick="toggleDarkMode()" class="w-full bg-gray-800 hover:bg-gray-900 text-white py-3 px-4 rounded-lg font-medium transition flex items-center justify-center gap-2">
+                                <i class="fas fa-moon"></i> Toggle Dark Mode
+                            </button>
+                        </div>
+
+                        <!-- App Info -->
+                        <div class="bg-white rounded-2xl p-6 shadow-sm">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-4"><i class="fas fa-info-circle mr-2 text-blue-500"></i>About FinTrack</h3>
+                            <div class="space-y-2 text-sm text-gray-600">
+                                <p><strong>Version:</strong> 1.0.0</p>
+                                <p><strong>Storage:</strong> Local Browser Storage</p>
+                                <p><strong>Data:</strong> All data is stored locally on your device</p>
+                                <p><strong>Privacy:</strong> No cloud sync - your data stays private</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- Footer -->
+            <footer class="lg:ml-0 bg-white border-t border-gray-200 py-4 px-6 text-center text-sm text-gray-500">
+                <p>FinTrack v1.0 • Data stored locally • No cloud sync • <a href="#" onclick="showSection('settings')" class="text-indigo-600 hover:underline">Settings</a></p>
+            </footer>
+        </main>
+    </div>
+
+    <!-- All Modals -->
+    <!-- Transaction Modal -->
+    <div id="transaction-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md transform transition-all max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">Add Transaction</h3>
+                <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="transaction-form" onsubmit="addTransaction(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Type</label>
+                        <div class="flex gap-4">
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="type" value="income" class="hidden peer" required>
+                                <div class="peer-checked:bg-green-500 peer-checked:text-white peer-checked:border-green-500 border-2 border-gray-200 rounded-lg p-3 text-center transition"><i class="fas fa-arrow-down mr-2"></i>Income</div>
+                            </label>
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="type" value="expense" class="hidden peer" checked>
+                                <div class="peer-checked:bg-red-500 peer-checked:text-white peer-checked:border-red-500 border-2 border-gray-200 rounded-lg p-3 text-center transition"><i class="fas fa-arrow-up mr-2"></i>Expense</div>
+                            </label>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Amount</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 currency-symbol">৳</span>
+                            <input type="text" name="amount" required class="amount-input w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="0.00" oninput="formatAmountInput(this)">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Category</label>
+                        <select name="category" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            <option value="">Select category</option>
+                            <option value="Salary">💼 Salary</option>
+                            <option value="Freelance">💻 Freelance</option>
+                            <option value="Investment">📈 Investment</option>
+                            <option value="Food">🍔 Food & Dining</option>
+                            <option value="Transport">🚗 Transportation</option>
+                            <option value="Shopping">🛍️ Shopping</option>
+                            <option value="Entertainment">🎬 Entertainment</option>
+                            <option value="Bills">📃 Bills & Utilities</option>
+                            <option value="Health">🏥 Healthcare</option>
+                            <option value="Education">📚 Education</option>
+                            <option value="Other">📦 Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                        <input type="text" name="description" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="Enter description">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Date</label>
+                        <input type="date" name="date" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition">Add Transaction</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Bank Account Modal -->
+    <div id="bank-account-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">Add Bank Account</h3>
+                <button onclick="closeBankAccountModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="bank-account-form" onsubmit="addBankAccount(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Account Name</label>
+                        <input type="text" name="accountName" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="e.g., Savings Account">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Bank Name</label>
+                        <input type="text" name="bankName" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="e.g., Dutch Bangla Bank">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Initial Balance</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 currency-symbol">৳</span>
+                            <input type="text" name="balance" required class="amount-input w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="0.00" oninput="formatAmountInput(this)">
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition">Add Account</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Income Source Modal -->
+    <div id="income-source-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">Add Income Source</h3>
+                <button onclick="closeIncomeSourceModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="income-source-form" onsubmit="addIncomeSource(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Source Name</label>
+                        <select name="sourceName" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            <option value="">Select source</option>
+                            <option value="Salary">💼 Salary</option>
+                            <option value="National Saving Certificates">🏦 National Saving Certificates</option>
+                            <option value="iFarmer Investment">🌾 iFarmer Investment</option>
+                            <option value="YouTube Income">📺 YouTube Income</option>
+                            <option value="Freelance">💻 Freelance</option>
+                            <option value="Rental Income">🏠 Rental Income</option>
+                            <option value="Dividends">📈 Dividends</option>
+                            <option value="Other">📦 Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Amount</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 currency-symbol">৳</span>
+                            <input type="text" name="amount" required class="amount-input w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="0.00" oninput="formatAmountInput(this)">
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition">Add Income Source</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Investment Modal -->
+    <div id="investment-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">Add Investment</h3>
+                <button onclick="closeInvestmentModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="investment-form" onsubmit="addInvestment(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Project Name</label>
+                        <input type="text" name="projectName" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="e.g., iFarmer Cattle">
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Months</label>
+                            <input type="number" name="months" min="1" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="12" onchange="autoCalculateMaturity()">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Return %</label>
+                            <input type="number" step="0.01" name="returnPercent" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="15">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Invested Amount</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 currency-symbol">৳</span>
+                            <input type="text" name="invested" required class="amount-input w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="0.00" oninput="formatAmountInput(this)">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Investment Date</label>
+                            <input type="date" name="investmentDate" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" onchange="autoCalculateMaturity()">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">Maturity Date</label>
+                            <input type="date" name="maturityDate" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Order Number</label>
+                        <input type="text" name="orderNumber" class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="Optional">
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition">Add Investment</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Cash Update Modal -->
+    <div id="cash-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">Update Cash in Hand</h3>
+                <button onclick="closeCashModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="cash-form" onsubmit="updateCash(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Action</label>
+                        <div class="flex gap-4">
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="action" value="set" class="hidden peer" checked>
+                                <div class="peer-checked:bg-blue-500 peer-checked:text-white peer-checked:border-blue-500 border-2 border-gray-200 rounded-lg p-3 text-center transition"><i class="fas fa-edit mr-2"></i>Set Amount</div>
+                            </label>
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="action" value="add" class="hidden peer">
+                                <div class="peer-checked:bg-green-500 peer-checked:text-white peer-checked:border-green-500 border-2 border-gray-200 rounded-lg p-3 text-center transition"><i class="fas fa-plus mr-2"></i>Add</div>
+                            </label>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Amount</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 currency-symbol">৳</span>
+                            <input type="text" name="amount" required class="amount-input w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="0.00" oninput="formatAmountInput(this)">
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition">Update</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Withdrawal Modal -->
+    <div id="withdrawal-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">Add Bank Withdrawal</h3>
+                <button onclick="closeWithdrawalModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="withdrawal-form" onsubmit="addWithdrawal(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Select Account</label>
+                        <select name="accountId" required id="withdrawal-account-select" class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            <option value="">Select account</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Amount to Withdraw</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 currency-symbol">৳</span>
+                            <input type="text" name="amount" required class="amount-input w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="0.00" oninput="formatAmountInput(this)">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Purpose</label>
+                        <input type="text" name="purpose" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="e.g., Monthly expenses">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Date & Time</label>
+                        <input type="datetime-local" name="datetime" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition">Record Withdrawal</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Budget Modal -->
+    <div id="budget-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800">Set Budget</h3>
+                <button onclick="closeBudgetModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="budget-form" onsubmit="addBudget(event)">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Category</label>
+                        <select name="category" required class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            <option value="">Select category</option>
+                            <option value="Food">🍔 Food & Dining</option>
+                            <option value="Transport">🚗 Transportation</option>
+                            <option value="Shopping">🛍️ Shopping</option>
+                            <option value="Entertainment">🎬 Entertainment</option>
+                            <option value="Bills">📃 Bills & Utilities</option>
+                            <option value="Health">🏥 Healthcare</option>
+                            <option value="Education">📚 Education</option>
+                            <option value="Other">📦 Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Monthly Budget</label>
+                        <div class="relative">
+                            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 currency-symbol">৳</span>
+                            <input type="text" name="amount" required class="amount-input w-full pl-10 pr-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent" placeholder="0.00" oninput="formatAmountInput(this)">
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition">Set Budget</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Export Modal -->
+    <div id="export-modal" class="fixed inset-0 bg-black/50 modal-overlay hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl p-6 lg:p-8 w-full max-w-md">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-gray-800" id="export-modal-title">Export Data</h3>
+                <button onclick="closeExportModal()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <form id="export-form" onsubmit="executeExport(event)">
+                <input type="hidden" name="exportType" id="export-type-input">
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Report Type</label>
+                        <div class="flex gap-4">
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="reportType" value="all" class="hidden peer" checked>
+                                <div class="peer-checked:bg-indigo-500 peer-checked:text-white peer-checked:border-indigo-500 border-2 border-gray-200 rounded-lg p-3 text-center transition"><i class="fas fa-globe mr-2"></i>All Data</div>
+                            </label>
+                            <label class="flex-1 cursor-pointer">
+                                <input type="radio" name="reportType" value="monthly" class="hidden peer">
+                                <div class="peer-checked:bg-indigo-500 peer-checked:text-white peer-checked:border-indigo-500 border-2 border-gray-200 rounded-lg p-3 text-center transition"><i class="fas fa-calendar-alt mr-2"></i>Monthly</div>
+                            </label>
+                        </div>
+                    </div>
+                    <div id="date-range-container" class="hidden">
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Select Month</label>
+                        <input type="month" name="selectedMonth" class="w-full px-4 py-3 border border-gray-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                    </div>
+                </div>
+                <button type="submit" class="w-full mt-6 bg-gradient-to-r from-purple-600 to-indigo-600 text-white py-3 rounded-lg font-medium hover:shadow-lg transition"><i class="fas fa-download mr-2"></i> Download Report</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Data Storage
+        let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
+        let budgets = JSON.parse(localStorage.getItem('budgets')) || [];
+        let withdrawals = JSON.parse(localStorage.getItem('withdrawals')) || [];
+        let bankAccounts = JSON.parse(localStorage.getItem('bankAccounts')) || [];
+        let incomeSources = JSON.parse(localStorage.getItem('incomeSources')) || [];
+        let investments = JSON.parse(localStorage.getItem('investments')) || [];
+        let cashInHand = parseFloat(localStorage.getItem('cashInHand')) || 0;
+        let selectedCurrency = localStorage.getItem('selectedCurrency') || 'BDT';
+        let darkMode = localStorage.getItem('darkMode') === 'true';
+        let currentSection = 'dashboard';
+
+        // Currency configurations
+        const currencyConfig = {
+            'BDT': { symbol: '৳', name: 'Bangladeshi Taka', locale: 'en-US' },
+            'USD': { symbol: '$', name: 'US Dollar', locale: 'en-US' },
+            'EUR': { symbol: '€', name: 'Euro', locale: 'en-US' },
+            'GBP': { symbol: '£', name: 'British Pound', locale: 'en-US' },
+            'JPY': { symbol: '¥', name: 'Japanese Yen', locale: 'en-US' },
+            'INR': { symbol: '₹', name: 'Indian Rupee', locale: 'en-US' },
+            'AUD': { symbol: 'A$', name: 'Australian Dollar', locale: 'en-US' },
+            'CAD': { symbol: 'C$', name: 'Canadian Dollar', locale: 'en-US' },
+            'CHF': { symbol: 'Fr', name: 'Swiss Franc', locale: 'en-US' },
+            'CNY': { symbol: '¥', name: 'Chinese Yuan', locale: 'en-US' }
+        };
+
+        const categoryConfig = {
+            'Salary': { icon: '💼', color: '#10b981' },
+            'Freelance': { icon: '💻', color: '#3b82f6' },
+            'Investment': { icon: '📈', color: '#8b5cf6' },
+            'Food': { icon: '🍔', color: '#f59e0b' },
+            'Transport': { icon: '🚗', color: '#6366f1' },
+            'Shopping': { icon: '🛍️', color: '#ec4899' },
+            'Entertainment': { icon: '🎬', color: '#8b5cf6' },
+            'Bills': { icon: '📃', color: '#ef4444' },
+            'Health': { icon: '🏥', color: '#14b8a6' },
+            'Education': { icon: '📚', color: '#f97316' },
+            'Other': { icon: '📦', color: '#6b7280' }
+        };
+
+        const incomeSourceIcons = {
+            'Salary': '💼', 'National Saving Certificates': '🏦', 'iFarmer Investment': '🌾',
+            'YouTube Income': '📺', 'Freelance': '💻', 'Rental Income': '🏠', 'Dividends': '📈', 'Other': '📦'
+        };
+
+        const sectionTitles = {
+            'dashboard': 'Dashboard', 'income': 'Income Sources', 'investments': 'Investments',
+            'transactions': 'Transactions', 'accounts': 'Bank Accounts', 'withdrawals': 'Withdrawals',
+            'budgets': 'Budgets', 'settings': 'Settings'
+        };
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            // Loading animation
+            setTimeout(() => {
+                document.getElementById('loading-screen').style.opacity = '0';
+                setTimeout(() => document.getElementById('loading-screen').style.display = 'none', 300);
+            }, 500);
+
+            document.querySelector('input[name="date"]').valueAsDate = new Date();
+            document.getElementById('currency-selector').value = selectedCurrency;
+            
+            // Apply dark mode
+            if (darkMode) {
+                document.documentElement.classList.add('dark');
+                document.getElementById('dark-mode-icon').className = 'fas fa-sun';
+            }
+
+            // Setup report type toggle
+            document.querySelectorAll('input[name="reportType"]').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    document.getElementById('date-range-container').classList.toggle('hidden', e.target.value !== 'monthly');
+                });
+            });
+
+            // ESC key to close modals
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') closeAllModals();
+            });
+
+            updateCurrencySymbols();
+            updateDashboard();
+            updateCategoryFilter();
+        });
+
+        // Toast System
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const icons = { success: 'fa-check-circle', error: 'fa-times-circle', warning: 'fa-exclamation-triangle', info: 'fa-info-circle' };
+            const colors = { success: 'bg-green-500', error: 'bg-red-500', warning: 'bg-yellow-500', info: 'bg-blue-500' };
+            
+            toast.className = `toast ${colors[type]} text-white px-6 py-4 rounded-xl shadow-lg flex items-center gap-3 min-w-[280px]`;
+            toast.innerHTML = `<i class="fas ${icons[type]} text-xl"></i><span class="font-medium">${message}</span>`;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.classList.add('toast-exit');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // Mobile Sidebar
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+            document.getElementById('sidebar-overlay').classList.toggle('open');
+        }
+
+        // Dark Mode
+        function toggleDarkMode() {
+            darkMode = !darkMode;
+            localStorage.setItem('darkMode', darkMode);
+            document.documentElement.classList.toggle('dark', darkMode);
+            document.getElementById('dark-mode-icon').className = darkMode ? 'fas fa-sun' : 'fas fa-moon';
+            showToast(darkMode ? 'Dark mode enabled' : 'Light mode enabled', 'info');
+        }
+
+        // Number Formatting While Typing
+        function formatAmountInput(input) {
+            let value = input.value.replace(/[^0-9.]/g, '');
+            const parts = value.split('.');
+            if (parts.length > 2) value = parts[0] + '.' + parts.slice(1).join('');
+            if (parts[0]) parts[0] = parseInt(parts[0]).toLocaleString('en-US');
+            input.value = parts.join('.');
+        }
+
+        function parseAmount(value) {
+            return parseFloat(value.replace(/,/g, '')) || 0;
+        }
+
+        // Auto-calculate maturity date
+        function autoCalculateMaturity() {
+            const form = document.getElementById('investment-form');
+            const investmentDate = form.investmentDate.value;
+            const months = parseInt(form.months.value);
+            if (investmentDate && months) {
+                const date = new Date(investmentDate);
+                date.setMonth(date.getMonth() + months);
+                form.maturityDate.value = date.toISOString().split('T')[0];
+            }
+        }
+
+        // Currency functions
+        function changeCurrency() {
+            selectedCurrency = document.getElementById('currency-selector').value;
+            localStorage.setItem('selectedCurrency', selectedCurrency);
+            updateCurrencySymbols();
+            updateDashboard();
+            showToast(`Currency changed to ${selectedCurrency}`, 'info');
+        }
+
+        function updateCurrencySymbols() {
+            const symbol = currencyConfig[selectedCurrency].symbol;
+            document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = symbol);
+        }
+
+        function formatCurrency(amount) {
+            const config = currencyConfig[selectedCurrency];
+            return config.symbol + parseFloat(amount).toLocaleString(config.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        // Navigation
+        function showSection(section) {
+            document.querySelectorAll('.section').forEach(s => s.classList.add('hidden'));
+            document.getElementById(`section-${section}`).classList.remove('hidden');
+            document.querySelectorAll('.sidebar-item').forEach(item => item.classList.remove('active'));
+            document.getElementById(`nav-${section}`).classList.add('active');
+            document.getElementById('page-title').textContent = sectionTitles[section];
+            currentSection = section;
+            
+            // Close mobile sidebar
+            if (window.innerWidth < 1024) toggleSidebar();
+
+            if (section === 'accounts') updateBankAccountsGrid();
+            if (section === 'withdrawals') updateAllWithdrawalsTable();
+            if (section === 'income') updateIncomeSourcesTable();
+            if (section === 'investments') updateInvestmentsTable();
+        }
+
+        // Modal functions with auto-focus
+        function openModal() { 
+            document.getElementById('transaction-modal').classList.remove('hidden'); 
+            setTimeout(() => document.querySelector('#transaction-form input[name="amount"]').focus(), 100);
+        }
+        function closeModal() { document.getElementById('transaction-modal').classList.add('hidden'); document.getElementById('transaction-form').reset(); document.querySelector('input[name="date"]').valueAsDate = new Date(); }
+        
+        function openBudgetModal() { 
+            document.getElementById('budget-modal').classList.remove('hidden'); 
+            setTimeout(() => document.querySelector('#budget-form select[name="category"]').focus(), 100);
+        }
+        function closeBudgetModal() { document.getElementById('budget-modal').classList.add('hidden'); document.getElementById('budget-form').reset(); }
+        
+        function openCashModal() { 
+            document.getElementById('cash-modal').classList.remove('hidden'); 
+            setTimeout(() => document.querySelector('#cash-form input[name="amount"]').focus(), 100);
+        }
+        function closeCashModal() { document.getElementById('cash-modal').classList.add('hidden'); document.getElementById('cash-form').reset(); }
+        
+        function openBankAccountModal() { 
+            document.getElementById('bank-account-modal').classList.remove('hidden'); 
+            setTimeout(() => document.querySelector('#bank-account-form input[name="accountName"]').focus(), 100);
+        }
+        function closeBankAccountModal() { document.getElementById('bank-account-modal').classList.add('hidden'); document.getElementById('bank-account-form').reset(); }
+        
+        function openIncomeSourceModal() { 
+            document.getElementById('income-source-modal').classList.remove('hidden'); 
+            setTimeout(() => document.querySelector('#income-source-form select[name="sourceName"]').focus(), 100);
+        }
+        function closeIncomeSourceModal() { document.getElementById('income-source-modal').classList.add('hidden'); document.getElementById('income-source-form').reset(); }
+        
+        function openInvestmentModal() { 
+            document.getElementById('investment-modal').classList.remove('hidden'); 
+            document.querySelector('#investment-form input[name="investmentDate"]').valueAsDate = new Date();
+            setTimeout(() => document.querySelector('#investment-form input[name="projectName"]').focus(), 100);
+        }
+        function closeInvestmentModal() { document.getElementById('investment-modal').classList.add('hidden'); document.getElementById('investment-form').reset(); }
+        
+        function openWithdrawalModal() {
+            const select = document.getElementById('withdrawal-account-select');
+            select.innerHTML = '<option value="">Select account</option>' + 
+                bankAccounts.map(a => `<option value="${a.id}">${a.accountName} (${a.bankName}) - ${formatCurrency(a.balance)}</option>`).join('');
+            document.getElementById('withdrawal-modal').classList.remove('hidden');
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            document.querySelector('#withdrawal-form input[name="datetime"]').value = now.toISOString().slice(0, 16);
+            setTimeout(() => document.querySelector('#withdrawal-form select[name="accountId"]').focus(), 100);
+        }
+        function closeWithdrawalModal() { document.getElementById('withdrawal-modal').classList.add('hidden'); document.getElementById('withdrawal-form').reset(); }
+
+        function openExportModal(type) {
+            document.getElementById('export-type-input').value = type;
+            document.getElementById('export-modal-title').textContent = `Export to ${type.toUpperCase()}`;
+            document.getElementById('export-modal').classList.remove('hidden');
+            document.querySelector('input[name="selectedMonth"]').value = new Date().toISOString().slice(0, 7);
+        }
+        function closeExportModal() { document.getElementById('export-modal').classList.add('hidden'); document.getElementById('export-form').reset(); }
+
+        function closeAllModals() {
+            ['transaction-modal', 'budget-modal', 'cash-modal', 'bank-account-modal', 'income-source-modal', 'investment-modal', 'withdrawal-modal', 'export-modal'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+        }
+
+        // CRUD Functions
+        function addTransaction(e) {
+            e.preventDefault();
+            const form = e.target;
+            const transaction = {
+                id: Date.now(),
+                type: form.type.value,
+                amount: parseAmount(form.amount.value),
+                category: form.category.value,
+                description: form.description.value,
+                date: form.date.value
+            };
+            transactions.unshift(transaction);
+            saveData();
+            updateDashboard();
+            closeModal();
+            showToast('Transaction added successfully!', 'success');
+        }
+
+        function deleteTransaction(id) {
+            transactions = transactions.filter(t => t.id !== id);
+            saveData();
+            updateDashboard();
+            showToast('Transaction deleted', 'error');
+        }
+
+        function addBankAccount(e) {
+            e.preventDefault();
+            const form = e.target;
+            const account = {
+                id: Date.now(),
+                accountName: form.accountName.value,
+                bankName: form.bankName.value,
+                balance: parseAmount(form.balance.value),
+                createdAt: new Date().toISOString()
+            };
+            bankAccounts.push(account);
+            saveData();
+            updateDashboard();
+            closeBankAccountModal();
+            showToast('Bank account added!', 'success');
+        }
+
+        function deleteBankAccount(id) {
+            bankAccounts = bankAccounts.filter(a => a.id !== id);
+            saveData();
+            updateDashboard();
+            showToast('Bank account deleted', 'error');
+        }
+
+        function updateBankAccountBalance(id) {
+            const account = bankAccounts.find(a => a.id === id);
+            if (account) {
+                const newBalance = prompt('Enter new balance:', account.balance);
+                if (newBalance !== null && !isNaN(parseFloat(newBalance))) {
+                    account.balance = parseFloat(newBalance);
+                    saveData();
+                    updateDashboard();
+                    showToast('Balance updated!', 'success');
+                }
+            }
+        }
+
+        function addIncomeSource(e) {
+            e.preventDefault();
+            const form = e.target;
+            const existing = incomeSources.find(s => s.name === form.sourceName.value);
+            if (existing) {
+                existing.amount = parseAmount(form.amount.value);
+                existing.updatedAt = new Date().toISOString();
+            } else {
+                incomeSources.push({
+                    id: Date.now(),
+                    name: form.sourceName.value,
+                    amount: parseAmount(form.amount.value),
+                    updatedAt: new Date().toISOString()
+                });
+            }
+            saveData();
+            updateDashboard();
+            closeIncomeSourceModal();
+            showToast('Income source added!', 'success');
+        }
+
+        function deleteIncomeSource(id) {
+            incomeSources = incomeSources.filter(s => s.id !== id);
+            saveData();
+            updateDashboard();
+            showToast('Income source deleted', 'error');
+        }
+
+        function addInvestment(e) {
+            e.preventDefault();
+            const form = e.target;
+            const invested = parseAmount(form.invested.value);
+            const returnPercent = parseFloat(form.returnPercent.value);
+            const months = parseInt(form.months.value);
+            const interest = invested * (returnPercent / 100);
+            const returnAmount = invested + interest;
+            const monthly = interest / months;
+
+            const investment = {
+                id: Date.now(),
+                projectName: form.projectName.value,
+                months, returnPercent, invested, returnAmount, interest, monthly,
+                investmentDate: form.investmentDate.value,
+                maturityDate: form.maturityDate.value,
+                orderNumber: form.orderNumber.value || 'N/A'
+            };
+            investments.push(investment);
+            saveData();
+            updateDashboard();
+            closeInvestmentModal();
+            showToast('Investment added!', 'success');
+        }
+
+        function deleteInvestment(id) {
+            investments = investments.filter(i => i.id !== id);
+            saveData();
+            updateDashboard();
+            showToast('Investment deleted', 'error');
+        }
+
+        function updateCash(e) {
+            e.preventDefault();
+            const form = e.target;
+            const action = form.action.value;
+            const amount = parseAmount(form.amount.value);
+            cashInHand = action === 'set' ? amount : cashInHand + amount;
+            localStorage.setItem('cashInHand', cashInHand);
+            updateDashboard();
+            closeCashModal();
+            showToast('Cash in hand updated!', 'success');
+        }
+
+        function addWithdrawal(e) {
+            e.preventDefault();
+            const form = e.target;
+            const accountId = parseInt(form.accountId.value);
+            const amount = parseAmount(form.amount.value);
+            const account = bankAccounts.find(a => a.id === accountId);
+            
+            if (!account) { showToast('Please select an account', 'warning'); return; }
+            if (amount > account.balance) { showToast('Insufficient balance!', 'error'); return; }
+
+            account.balance -= amount;
+            cashInHand += amount;
+            
+            withdrawals.unshift({
+                id: Date.now(),
+                accountId, accountName: account.accountName, bankName: account.bankName,
+                amount, remainingBalance: account.balance,
+                purpose: form.purpose.value, datetime: form.datetime.value
+            });
+
+            localStorage.setItem('cashInHand', cashInHand);
+            saveData();
+            updateDashboard();
+            closeWithdrawalModal();
+            showToast('Withdrawal recorded!', 'success');
+        }
+
+        function deleteWithdrawal(id) {
+            withdrawals = withdrawals.filter(w => w.id !== id);
+            saveData();
+            updateDashboard();
+            showToast('Withdrawal deleted', 'error');
+        }
+
+        function addBudget(e) {
+            e.preventDefault();
+            const form = e.target;
+            budgets = budgets.filter(b => b.category !== form.category.value);
+            budgets.push({
+                id: Date.now(),
+                category: form.category.value,
+                amount: parseAmount(form.amount.value)
+            });
+            saveData();
+            updateBudgets();
+            closeBudgetModal();
+            showToast('Budget set!', 'success');
+        }
+
+        function deleteBudget(id) {
+            budgets = budgets.filter(b => b.id !== id);
+            saveData();
+            updateBudgets();
+            showToast('Budget deleted', 'error');
+        }
+
+        // Backup & Restore
+        function exportBackup() {
+            const data = { transactions, budgets, withdrawals, bankAccounts, incomeSources, investments, cashInHand, selectedCurrency };
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `FinTrack_Backup_${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            showToast('Backup exported successfully!', 'success');
+        }
+
+        function importBackup(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const data = JSON.parse(event.target.result);
+                    transactions = data.transactions || [];
+                    budgets = data.budgets || [];
+                    withdrawals = data.withdrawals || [];
+                    bankAccounts = data.bankAccounts || [];
+                    incomeSources = data.incomeSources || [];
+                    investments = data.investments || [];
+                    cashInHand = data.cashInHand || 0;
+                    selectedCurrency = data.selectedCurrency || 'BDT';
+                    localStorage.setItem('cashInHand', cashInHand);
+                    localStorage.setItem('selectedCurrency', selectedCurrency);
+                    document.getElementById('currency-selector').value = selectedCurrency;
+                    saveData();
+                    updateDashboard();
+                    showToast('Backup imported successfully!', 'success');
+                } catch (err) {
+                    showToast('Invalid backup file!', 'error');
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = '';
+        }
+
+        function confirmClearData() {
+            if (confirm('⚠️ Are you sure you want to delete ALL data? This cannot be undone!')) {
+                if (confirm('This will permanently delete all transactions, accounts, and settings. Continue?')) {
+                    transactions = []; budgets = []; withdrawals = []; bankAccounts = []; incomeSources = []; investments = []; cashInHand = 0;
+                    localStorage.clear();
+                    saveData();
+                    updateDashboard();
+                    showToast('All data has been cleared', 'warning');
+                }
+            }
+        }
+
+        function saveData() {
+            localStorage.setItem('transactions', JSON.stringify(transactions));
+            localStorage.setItem('budgets', JSON.stringify(budgets));
+            localStorage.setItem('withdrawals', JSON.stringify(withdrawals));
+            localStorage.setItem('bankAccounts', JSON.stringify(bankAccounts));
+            localStorage.setItem('incomeSources', JSON.stringify(incomeSources));
+            localStorage.setItem('investments', JSON.stringify(investments));
+        }
+
+        // Update Functions
+        function updateDashboard() {
+            const income = transactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+            const expenses = transactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
+            const balance = income - expenses;
+            const savingsRate = income > 0 ? ((income - expenses) / income * 100).toFixed(1) : 0;
+            const totalBankBalance = bankAccounts.reduce((sum, a) => sum + a.balance, 0);
+
+            document.getElementById('total-income').textContent = formatCurrency(income);
+            document.getElementById('total-expenses').textContent = formatCurrency(expenses);
+            document.getElementById('current-balance').textContent = formatCurrency(balance);
+            document.getElementById('savings-rate').textContent = `${savingsRate}%`;
+            document.getElementById('cash-in-hand').textContent = formatCurrency(cashInHand);
+            document.getElementById('total-bank-balance').textContent = formatCurrency(totalBankBalance);
+
+            updateBankAccountsList();
+            updateIncomeSourcesSummary();
+            updateWithdrawalsTable();
+            updateRecentTransactions();
+            updateAllTransactions();
+            updateBudgets();
+            updateInvestmentsSummary();
+        }
+
+        function updateBankAccountsList() {
+            const container = document.getElementById('bank-accounts-list');
+            if (bankAccounts.length === 0) {
+                container.innerHTML = '<p class="text-gray-500 text-sm text-center py-2">No bank accounts added yet.</p>';
+                return;
+            }
+            container.innerHTML = bankAccounts.map(a => `
+                <div class="account-badge flex items-center justify-between bg-gray-50 rounded-lg p-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center"><i class="fas fa-university text-indigo-600 text-sm"></i></div>
+                        <div><p class="font-medium text-gray-800 text-sm">${a.accountName}</p><p class="text-xs text-gray-500">${a.bankName}</p></div>
+                    </div>
+                    <span class="font-semibold text-gray-800">${formatCurrency(a.balance)}</span>
+                </div>
+            `).join('');
+        }
+
+        function updateBankAccountsGrid() {
+            const container = document.getElementById('bank-accounts-grid');
+            if (bankAccounts.length === 0) {
+                container.innerHTML = '<p class="text-gray-500 text-center py-8 col-span-full">No bank accounts added yet.</p>';
+                return;
+            }
+            container.innerHTML = bankAccounts.map(a => `
+                <div class="bg-white rounded-2xl p-6 shadow-sm card-hover">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center"><i class="fas fa-university text-indigo-600 text-xl"></i></div>
+                        <div class="flex gap-2">
+                            <button onclick="updateBankAccountBalance(${a.id})" class="text-blue-500 hover:text-blue-700"><i class="fas fa-edit"></i></button>
+                            <button onclick="deleteBankAccount(${a.id})" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button>
+                        </div>
+                    </div>
+                    <h4 class="font-semibold text-gray-800">${a.accountName}</h4>
+                    <p class="text-sm text-gray-500 mb-4">${a.bankName}</p>
+                    <p class="text-2xl font-bold text-indigo-600">${formatCurrency(a.balance)}</p>
+                </div>
+            `).join('');
+        }
+
+        function updateIncomeSourcesSummary() {
+            const container = document.getElementById('income-sources-summary');
+            const total = incomeSources.reduce((sum, s) => sum + s.amount, 0);
+            document.getElementById('total-income-sources').textContent = formatCurrency(total);
+            
+            if (incomeSources.length === 0) {
+                container.innerHTML = '<p class="text-gray-500 text-center py-4 col-span-full">No income sources added yet.</p>';
+                return;
+            }
+            container.innerHTML = incomeSources.map(s => {
+                const percentage = total > 0 ? ((s.amount / total) * 100).toFixed(1) : 0;
+                return `
+                    <div class="bg-gray-50 rounded-xl p-4">
+                        <div class="flex items-center gap-2 mb-2"><span class="text-xl">${incomeSourceIcons[s.name] || '📦'}</span><span class="font-medium text-gray-800">${s.name}</span></div>
+                        <p class="text-xl font-bold text-green-600">${formatCurrency(s.amount)}</p>
+                        <div class="mt-2"><div class="w-full bg-gray-200 rounded-full h-2"><div class="bg-green-500 h-2 rounded-full" style="width: ${percentage}%"></div></div><p class="text-xs text-gray-500 mt-1">${percentage}% of total</p></div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateIncomeSourcesTable() {
+            const tbody = document.getElementById('income-sources-table');
+            const total = incomeSources.reduce((sum, s) => sum + s.amount, 0);
+            document.getElementById('income-sources-total').textContent = formatCurrency(total);
+            
+            if (incomeSources.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center py-8 text-gray-500">No income sources added yet.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = incomeSources.map(s => {
+                const percentage = total > 0 ? ((s.amount / total) * 100).toFixed(1) : 0;
+                return `
+                    <tr class="border-b border-gray-100 hover:bg-gray-50">
+                        <td class="py-4 px-4"><div class="flex items-center gap-2"><span class="text-xl">${incomeSourceIcons[s.name] || '📦'}</span><span class="font-medium">${s.name}</span></div></td>
+                        <td class="py-4 px-4 font-semibold text-green-600">${formatCurrency(s.amount)}</td>
+                        <td class="py-4 px-4"><div class="flex items-center gap-2"><div class="w-20 bg-gray-200 rounded-full h-2"><div class="bg-green-500 h-2 rounded-full" style="width: ${percentage}%"></div></div><span>${percentage}%</span></div></td>
+                        <td class="py-4 px-4 text-gray-500">${formatDateTime(s.updatedAt)}</td>
+                        <td class="py-4 px-4 text-center"><button onclick="deleteIncomeSource(${s.id})" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function updateInvestmentsTable() {
+            const tbody = document.getElementById('investments-table');
+            updateInvestmentsSummary();
+            if (investments.length === 0) { tbody.innerHTML = '<tr><td colspan="11" class="text-center py-8 text-gray-500">No investments added yet.</td></tr>'; return; }
+            tbody.innerHTML = investments.map(i => `
+                <tr class="border-b border-gray-100 hover:bg-gray-50">
+                    <td class="py-3 px-3 font-medium">${i.projectName}</td>
+                    <td class="py-3 px-3">${i.months}</td>
+                    <td class="py-3 px-3">${i.returnPercent}%</td>
+                    <td class="py-3 px-3">${formatCurrency(i.invested)}</td>
+                    <td class="py-3 px-3 text-green-600">${formatCurrency(i.returnAmount)}</td>
+                    <td class="py-3 px-3 text-blue-600">${formatCurrency(i.interest)}</td>
+                    <td class="py-3 px-3 text-purple-600">${formatCurrency(i.monthly)}</td>
+                    <td class="py-3 px-3">${formatDate(i.investmentDate)}</td>
+                    <td class="py-3 px-3">${formatDate(i.maturityDate)}</td>
+                    <td class="py-3 px-3">${i.orderNumber}</td>
+                    <td class="py-3 px-3 text-center"><button onclick="deleteInvestment(${i.id})" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
+                </tr>
+            `).join('');
+        }
+
+        function updateInvestmentsSummary() {
+            const totalInvested = investments.reduce((sum, i) => sum + i.invested, 0);
+            const totalReturns = investments.reduce((sum, i) => sum + i.returnAmount, 0);
+            const totalInterest = investments.reduce((sum, i) => sum + i.interest, 0);
+            const totalMonthly = investments.reduce((sum, i) => sum + i.monthly, 0);
+            document.getElementById('total-invested').textContent = formatCurrency(totalInvested);
+            document.getElementById('total-returns').textContent = formatCurrency(totalReturns);
+            document.getElementById('total-interest').textContent = formatCurrency(totalInterest);
+            document.getElementById('total-monthly').textContent = formatCurrency(totalMonthly);
+        }
+
+        function updateWithdrawalsTable() {
+            const tbody = document.getElementById('withdrawals-table');
+            const recent = withdrawals.slice(0, 5);
+            if (recent.length === 0) { tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-500">No withdrawals recorded yet.</td></tr>'; return; }
+            tbody.innerHTML = recent.map(w => `
+                <tr class="border-b border-gray-100 hover:bg-gray-50">
+                    <td class="py-4 px-4 text-sm">${formatDateTime(w.datetime)}</td>
+                    <td class="py-4 px-4 text-sm">${w.accountName}</td>
+                    <td class="py-4 px-4 text-red-500 font-semibold">-${formatCurrency(w.amount)}</td>
+                    <td class="py-4 px-4 text-blue-600 font-semibold">${formatCurrency(w.remainingBalance)}</td>
+                    <td class="py-4 px-4 text-sm">${w.purpose}</td>
+                    <td class="py-4 px-4 text-center"><button onclick="deleteWithdrawal(${w.id})" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
+                </tr>
+            `).join('');
+        }
+
+        function updateAllWithdrawalsTable() {
+            const tbody = document.getElementById('all-withdrawals-table');
+            if (withdrawals.length === 0) { tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-500">No withdrawals recorded yet.</td></tr>'; return; }
+            tbody.innerHTML = withdrawals.map(w => `
+                <tr class="border-b border-gray-100 hover:bg-gray-50">
+                    <td class="py-4 px-4">${formatDateTime(w.datetime)}</td>
+                    <td class="py-4 px-4">${w.accountName}</td>
+                    <td class="py-4 px-4 text-red-500 font-semibold">-${formatCurrency(w.amount)}</td>
+                    <td class="py-4 px-4 text-blue-600 font-semibold">${formatCurrency(w.remainingBalance)}</td>
+                    <td class="py-4 px-4">${w.purpose}</td>
+                    <td class="py-4 px-4 text-center"><button onclick="deleteWithdrawal(${w.id})" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
+                </tr>
+            `).join('');
+        }
+
+        function updateRecentTransactions() {
+            const container = document.getElementById('recent-transactions');
+            const recent = transactions.slice(0, 5);
+            if (recent.length === 0) { container.innerHTML = '<p class="text-gray-500 text-center py-8">No transactions yet. Add your first transaction!</p>'; return; }
+            container.innerHTML = recent.map(t => createTransactionHTML(t)).join('');
+        }
+
+        function updateAllTransactions() {
+            const container = document.getElementById('all-transactions');
+            let filtered = [...transactions];
+            const typeFilter = document.getElementById('filter-type')?.value;
+            const categoryFilter = document.getElementById('filter-category')?.value;
+            const monthFilter = document.getElementById('filter-month')?.value;
+            if (typeFilter && typeFilter !== 'all') filtered = filtered.filter(t => t.type === typeFilter);
+            if (categoryFilter && categoryFilter !== 'all') filtered = filtered.filter(t => t.category === categoryFilter);
+            if (monthFilter) filtered = filtered.filter(t => t.date.startsWith(monthFilter));
+            if (filtered.length === 0) { container.innerHTML = '<p class="text-gray-500 text-center py-8">No transactions found.</p>'; return; }
+            container.innerHTML = filtered.map(t => createTransactionHTML(t, true)).join('');
+        }
+
+        function createTransactionHTML(t, showDelete = false) {
+            const config = categoryConfig[t.category] || categoryConfig['Other'];
+            const isExpense = t.type === 'expense';
+            return `
+                <div class="flex items-center justify-between p-4 hover:bg-gray-50 transition">
+                    <div class="flex items-center gap-4">
+                        <div class="w-10 h-10 lg:w-12 lg:h-12 rounded-xl flex items-center justify-center text-xl lg:text-2xl" style="background: ${config.color}20">${config.icon}</div>
+                        <div><p class="font-medium text-gray-800 text-sm lg:text-base">${t.description}</p><p class="text-xs lg:text-sm text-gray-500">${t.category} • ${formatDate(t.date)}</p></div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span class="font-semibold text-sm lg:text-base ${isExpense ? 'text-red-500' : 'text-green-500'}">${isExpense ? '-' : '+'}${formatCurrency(t.amount)}</span>
+                        ${showDelete ? `<button onclick="deleteTransaction(${t.id})" class="text-gray-400 hover:text-red-500"><i class="fas fa-trash"></i></button>` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        function filterTransactions() { updateAllTransactions(); }
+        function updateCategoryFilter() {
+            const select = document.getElementById('filter-category');
+            const categories = [...new Set(transactions.map(t => t.category))];
+            select.innerHTML = '<option value="all">All Categories</option>' + categories.map(c => `<option value="${c}">${c}</option>`).join('');
+        }
+
+        function updateBudgets() {
+            const container = document.getElementById('budgets-container');
+            if (budgets.length === 0) { container.innerHTML = '<p class="text-gray-500 text-center py-8 col-span-full">No budgets set yet.</p>'; return; }
+            const currentMonth = new Date().toISOString().slice(0, 7);
+            container.innerHTML = budgets.map(b => {
+                const spent = transactions.filter(t => t.type === 'expense' && t.category === b.category && t.date.startsWith(currentMonth)).reduce((sum, t) => sum + t.amount, 0);
+                const percentage = Math.min((spent / b.amount) * 100, 100);
+                const config = categoryConfig[b.category] || categoryConfig['Other'];
+                const isOver = spent > b.amount;
+                return `
+                    <div class="bg-white rounded-2xl p-6 shadow-sm card-hover">
+                        <div class="flex justify-between items-start mb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-12 h-12 rounded-xl flex items-center justify-center text-2xl" style="background: ${config.color}20">${config.icon}</div>
+                                <div><h4 class="font-semibold text-gray-800">${b.category}</h4><p class="text-sm text-gray-500">Monthly Budget</p></div>
+                            </div>
+                            <button onclick="deleteBudget(${b.id})" class="text-gray-400 hover:text-red-500"><i class="fas fa-trash"></i></button>
+                        </div>
+                        <div class="mb-2">
+                            <div class="flex justify-between text-sm mb-1"><span>Spent: ${formatCurrency(spent)}</span><span>Budget: ${formatCurrency(b.amount)}</span></div>
+                            <div class="w-full bg-gray-200 rounded-full h-3"><div class="h-3 rounded-full ${isOver ? 'bg-red-500' : 'bg-green-500'}" style="width: ${percentage}%"></div></div>
+                        </div>
+                        <p class="text-sm font-medium ${isOver ? 'text-red-500' : 'text-green-500'}">${isOver ? `Over by ${formatCurrency(spent - b.amount)}` : `${formatCurrency(b.amount - spent)} remaining`}</p>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Export Functions
+        function executeExport(e) {
+            e.preventDefault();
+            const form = e.target;
+            const exportType = form.exportType.value;
+            const reportType = form.reportType.value;
+            const selectedMonth = form.selectedMonth.value;
+            let filteredTransactions = [...transactions];
+            let filteredWithdrawals = [...withdrawals];
+            let dateLabel = 'All Time';
+            if (reportType === 'monthly' && selectedMonth) {
+                filteredTransactions = transactions.filter(t => t.date.startsWith(selectedMonth));
+                filteredWithdrawals = withdrawals.filter(w => w.datetime.startsWith(selectedMonth));
+                dateLabel = new Date(selectedMonth + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+            }
+            if (exportType === 'excel') exportToExcel(filteredTransactions, filteredWithdrawals, dateLabel);
+            else exportToPDF(filteredTransactions, filteredWithdrawals, dateLabel);
+            closeExportModal();
+            showToast(`${exportType.toUpperCase()} report downloaded!`, 'success');
+        }
+
+        function exportToExcel(filteredTransactions, filteredWithdrawals, dateLabel) {
+            const wb = XLSX.utils.book_new();
+            const income = filteredTransactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+            const expenses = filteredTransactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
+            const summaryData = [
+                { Metric: 'Report Period', Value: dateLabel }, { Metric: 'Currency', Value: selectedCurrency },
+                { Metric: 'Total Income', Value: income }, { Metric: 'Total Expenses', Value: expenses },
+                { Metric: 'Balance', Value: income - expenses }, { Metric: 'Cash in Hand', Value: cashInHand },
+                { Metric: 'Total Bank Balance', Value: bankAccounts.reduce((s, a) => s + a.balance, 0) }
+            ];
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryData), 'Summary');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filteredTransactions.map(t => ({ Date: t.date, Type: t.type, Category: t.category, Description: t.description, Amount: t.amount }))), 'Transactions');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(incomeSources.map(s => ({ Source: s.name, Amount: s.amount, 'Last Updated': s.updatedAt }))), 'Income Sources');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(investments.map(i => ({ 'Project Name': i.projectName, Months: i.months, 'Return %': i.returnPercent, Invested: i.invested, Return: i.returnAmount, Interest: i.interest, Monthly: i.monthly, 'Investment Date': i.investmentDate, 'Maturity Date': i.maturityDate, 'Order No': i.orderNumber }))), 'Investments');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bankAccounts.map(a => ({ 'Account Name': a.accountName, 'Bank Name': a.bankName, Balance: a.balance }))), 'Bank Accounts');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(filteredWithdrawals.map(w => ({ 'Date Time': w.datetime, Account: w.accountName, Amount: w.amount, Remaining: w.remainingBalance, Purpose: w.purpose }))), 'Withdrawals');
+            XLSX.writeFile(wb, `FinTrack_Report_${dateLabel.replace(/\s/g, '_')}.xlsx`);
+        }
+
+        function exportToPDF(filteredTransactions, filteredWithdrawals, dateLabel) {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const addTitle = (title) => { doc.setFontSize(22); doc.setTextColor(102, 126, 234); doc.text(title, pageWidth / 2, 20, { align: 'center' }); doc.setFontSize(12); doc.setTextColor(100); doc.text(`Report Period: ${dateLabel} | Currency: ${selectedCurrency}`, pageWidth / 2, 30, { align: 'center' }); };
+            const income = filteredTransactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+            const expenses = filteredTransactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
+            addTitle('Financial Summary');
+            doc.autoTable({ startY: 40, head: [['Metric', 'Amount']], body: [['Total Income', formatCurrency(income)], ['Total Expenses', formatCurrency(expenses)], ['Net Balance', formatCurrency(income - expenses)], ['Cash in Hand', formatCurrency(cashInHand)], ['Total Bank Balance', formatCurrency(bankAccounts.reduce((s, a) => s + a.balance, 0))]], theme: 'grid', headStyles: { fillColor: [102, 126, 234] } });
+            doc.addPage(); addTitle('Income Sources');
+            const totalIncome = incomeSources.reduce((s, i) => s + i.amount, 0);
+            doc.autoTable({ startY: 40, head: [['Source', 'Amount', 'Contribution %']], body: incomeSources.map(s => [s.name, formatCurrency(s.amount), totalIncome > 0 ? ((s.amount / totalIncome) * 100).toFixed(1) + '%' : '0%']), foot: [['Total', formatCurrency(totalIncome), '100%']], theme: 'grid', headStyles: { fillColor: [16, 185, 129] } });
+            doc.addPage(); addTitle('Investments');
+            doc.autoTable({ startY: 40, head: [['Project', 'Months', 'Return %', 'Invested', 'Return', 'Interest', 'Monthly']], body: investments.map(i => [i.projectName, i.months, i.returnPercent + '%', formatCurrency(i.invested), formatCurrency(i.returnAmount), formatCurrency(i.interest), formatCurrency(i.monthly)]), theme: 'grid', headStyles: { fillColor: [139, 92, 246] }, styles: { fontSize: 8 } });
+            doc.addPage(); addTitle('Bank Accounts');
+            doc.autoTable({ startY: 40, head: [['Account Name', 'Bank Name', 'Balance']], body: bankAccounts.map(a => [a.accountName, a.bankName, formatCurrency(a.balance)]), foot: [['Total', '', formatCurrency(bankAccounts.reduce((s, a) => s + a.balance, 0))]], theme: 'grid', headStyles: { fillColor: [79, 70, 229] } });
+            doc.addPage(); addTitle('Transactions');
+            doc.autoTable({ startY: 40, head: [['Date', 'Type', 'Category', 'Description', 'Amount']], body: filteredTransactions.slice(0, 30).map(t => [t.date, t.type, t.category, t.description, formatCurrency(t.amount)]), theme: 'grid', headStyles: { fillColor: [239, 68, 68] }, styles: { fontSize: 9 } });
+            doc.addPage(); addTitle('Bank Withdrawals');
+            doc.autoTable({ startY: 40, head: [['Date & Time', 'Account', 'Amount', 'Remaining', 'Purpose']], body: filteredWithdrawals.map(w => [formatDateTime(w.datetime), w.accountName, formatCurrency(w.amount), formatCurrency(w.remainingBalance), w.purpose]), theme: 'grid', headStyles: { fillColor: [245, 158, 11] } });
+            doc.save(`FinTrack_Report_${dateLabel.replace(/\s/g, '_')}.pdf`);
+        }
+
+        function formatDate(dateStr) { return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+        function formatDateTime(dateStr) { return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+    </script>
+</body>
+</html>
